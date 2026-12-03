@@ -64,6 +64,7 @@ export function OrganizeManagePage() {
   const [liveEvent, setLiveEvent] = useState<{ message: string } | null>(null);
   const [formError, setFormError] = useState("");
   const [scoreFailure, setScoreFailure] = useState("");
+  const [scoreSuccessEvent, setScoreSuccessEvent] = useState<{ message: string } | null>(null);
   const [scoreSaving, setScoreSaving] = useState(false);
   const scoreLock = useRef(false);
 
@@ -250,21 +251,23 @@ export function OrganizeManagePage() {
     homeScore: number,
     awayScore: number,
     confirmed: boolean,
-  ): Promise<string | undefined> {
-    if (scoreLock.current) return t("score.saving");
+  ) {
+    const failed = (message: string) => ({ kind: "error" as const, message });
+    if (scoreLock.current) return failed(t("score.saving"));
     const plan = planScoreEdit(tournament!, matchId, homeScore, awayScore);
-    if (!plan.ok) return scoreProblem(plan.error);
-    if (plan.warning && !confirmed) return t("score.notConfirmed");
-    if (plan.tournament === tournament) return t("score.noChange");
+    if (!plan.ok) return failed(scoreProblem(plan.error));
+    if (plan.warning && !confirmed) return failed(t("score.notConfirmed"));
+    if (plan.tournament === tournament) return failed(t("score.noChange"));
 
     scoreLock.current = true;
     setScoreSaving(true);
     setScoreFailure("");
     setLiveEvent(null);
+    setScoreSuccessEvent(null);
     try {
       if (isDemo) {
         const result = await save(plan.tournament);
-        if (!result.ok) return scoreProblem(result.error);
+        if (!result.ok) return failed(scoreProblem(result.error));
       } else {
         const response = await fetch(`/api/tournaments/${encodeURIComponent(id)}/scores`, {
           method: "PATCH",
@@ -279,21 +282,22 @@ export function OrganizeManagePage() {
           const data = (await response.json().catch(() => ({}))) as { error?: string };
           const problem = scoreProblem(data.error ?? "");
           if (data.error === "conflict") {
-            setScoreFailure(problem);
+            if (!hasRecordedScore(plan.match)) setScoreFailure(problem);
             await refreshTournament(id);
-            return undefined;
+            return failed(problem);
           }
-          return problem;
+          return failed(problem);
         }
         const data = (await response.json()) as { tournament: Tournament };
         acceptTournament(data.tournament);
       }
       const home = tournament!.teams.find((team) => team.id === plan.match.homeTeamId)?.name ?? "";
       const away = tournament!.teams.find((team) => team.id === plan.match.awayTeamId)?.name ?? "";
-      setLiveEvent({ message: t(isDemo ? "score.demoSaved" : "manage.scoreUpdated", { home, homeScore, awayScore, away }) });
-      return undefined;
+      const message = t(isDemo ? "score.demoSaved" : "manage.scoreUpdated", { home, homeScore, awayScore, away });
+      if (!hasRecordedScore(plan.match)) setScoreSuccessEvent({ message });
+      return { kind: "success" as const, message };
     } catch {
-      return t("score.notConfirmed");
+      return failed(t("score.notConfirmed"));
     } finally {
       scoreLock.current = false;
       setScoreSaving(false);
@@ -303,6 +307,7 @@ export function OrganizeManagePage() {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-10 sm:px-6">
       <LiveScoreRegion event={liveEvent} />
+      <LiveScoreRegion event={scoreSuccessEvent} />
 
       <header className="space-y-2">
         <p className="text-sm font-medium text-[var(--tf-ink-muted)]">
@@ -508,7 +513,7 @@ export function OrganizeManagePage() {
 
         <TabsContent value="scores" className="space-y-5 pt-4">
           {scoreFailure ? <p role="alert" className="font-medium text-[var(--tf-danger)]">{scoreFailure}</p> : null}
-          {liveEvent ? <p aria-hidden="true" className="font-medium text-[var(--tf-accent-deep)]">{liveEvent.message}</p> : null}
+          {scoreSuccessEvent ? <p aria-hidden="true" className="font-medium text-[var(--tf-accent-deep)]">{scoreSuccessEvent.message}</p> : null}
           <section aria-labelledby="score-pending-heading" className="space-y-3">
             <h2 id="score-pending-heading" className="text-xl font-semibold">{t("score.pendingMatches")}</h2>
             {pendingMatches.length === 0 ? (

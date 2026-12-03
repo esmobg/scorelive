@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Group, Match, ParticipantType, Team } from "@/lib/tournament";
 import { localizeMatchLabel } from "@/lib/tournament";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TeamBadge, findTeam } from "@/components/tournament/team-badge";
 import { useLocale } from "@/i18n/locale-provider";
+
+type SaveFeedback = { kind: "success" | "error"; message: string };
 
 interface ScoreEntryFormProps {
   match: Match;
@@ -22,7 +24,7 @@ interface ScoreEntryFormProps {
     homeScore: number,
     awayScore: number,
     confirmed: boolean,
-  ) => Promise<string | undefined>;
+  ) => Promise<SaveFeedback | undefined>;
 }
 
 export function ScoreEntryForm({
@@ -44,6 +46,21 @@ export function ScoreEntryForm({
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<SaveFeedback | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef(false);
+
+  useEffect(() => {
+    if (!feedback || !returnFocus.current) return;
+    returnFocus.current = false;
+    const form = formRef.current;
+    const active = document.activeElement;
+    // Keep the result beside the form and don't pull focus back from another task.
+    if (form && (active === document.body || form.closest("details")?.contains(active))) {
+      feedbackRef.current?.focus();
+    }
+  }, [feedback]);
   const busy = saving || submitting;
 
   // Sync to a newly committed score without replacing the focused controls.
@@ -61,11 +78,15 @@ export function ScoreEntryForm({
   const awayName = awayTeam?.name ?? t("matches.waiting");
   const label = localizeMatchLabel(match, groups, t);
 
+  function reportError(message: string) {
+    setError(message);
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
     if (!ready) {
-      setError(
+      reportError(
         t(
           participantType === "individual"
             ? "score.errorNoPlayers"
@@ -83,26 +104,29 @@ export function ScoreEntryForm({
       homeScore < 0 ||
       awayScore < 0
     ) {
-      setError(t("score.errorNumbers"));
+      reportError(t("score.errorNumbers"));
       return;
     }
     if (match.stage === "knockout" && homeScore === awayScore) {
-      setError(t("score.errorDraw"));
+      reportError(t("score.errorDraw"));
       return;
     }
     const impact = checkChange?.(homeScore, awayScore);
-    if (impact?.error) { setWarning(""); setError(impact.error); return; }
+    if (impact?.error) { setWarning(""); reportError(impact.error); return; }
     if (impact?.warning && impact.warning !== warning) {
       setError("");
       setWarning(impact.warning);
       return;
     }
     setError("");
+    setFeedback(null);
+    returnFocus.current = correction && Boolean(formRef.current?.contains(document.activeElement));
     setSubmitting(true);
     try {
-      const problem = await onSave(match.id, homeScore, awayScore, Boolean(impact?.warning));
-      setError(problem ?? "");
-      if (!problem) setWarning("");
+      const outcome = await onSave(match.id, homeScore, awayScore, Boolean(impact?.warning));
+      if (correction && outcome) setFeedback(outcome);
+      else if (outcome?.kind === "error") reportError(outcome.message);
+      if (outcome?.kind === "success") setWarning("");
     } finally {
       setSubmitting(false);
     }
@@ -110,6 +134,7 @@ export function ScoreEntryForm({
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
       className="space-y-3 rounded-md border border-[var(--tf-line)] bg-[var(--tf-foam)] p-4"
       aria-describedby={error ? `${formId}-error` : warning ? `${formId}-warning` : undefined}
@@ -135,7 +160,7 @@ export function ScoreEntryForm({
             inputMode="numeric"
             pattern="[0-9]*"
             value={home}
-            onChange={(e) => { setDraft({ ...draft, home: e.target.value }); setWarning(""); }}
+            onChange={(e) => { setDraft({ ...draft, home: e.target.value }); setWarning(""); setFeedback(null); }}
             disabled={!ready}
             readOnly={busy}
             required
@@ -152,7 +177,7 @@ export function ScoreEntryForm({
             inputMode="numeric"
             pattern="[0-9]*"
             value={away}
-            onChange={(e) => { setDraft({ ...draft, away: e.target.value }); setWarning(""); }}
+            onChange={(e) => { setDraft({ ...draft, away: e.target.value }); setWarning(""); setFeedback(null); }}
             disabled={!ready}
             readOnly={busy}
             required
@@ -174,6 +199,20 @@ export function ScoreEntryForm({
 
       {warning ? (
         <p id={`${formId}-warning`} role="alert" className="text-sm font-medium">{warning}</p>
+      ) : null}
+      {feedback ? (
+        <div
+          ref={feedbackRef}
+          tabIndex={-1}
+          role="group"
+          aria-label={feedback.message}
+          data-correction-feedback={feedback.kind}
+          className={`rounded-md p-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 ${
+            feedback.kind === "error" ? "text-[var(--tf-danger)]" : "text-[var(--tf-accent-deep)]"
+          }`}
+        >
+          <span aria-hidden="true">{feedback.message}</span>
+        </div>
       ) : null}
       <Button
         type="submit"
