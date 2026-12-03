@@ -14,11 +14,15 @@ interface ScoreEntryFormProps {
   teams: Team[];
   groups?: Group[];
   participantType?: ParticipantType;
+  saving?: boolean;
+  correction?: boolean;
+  checkChange?: (home: number, away: number) => { warning?: string; error?: string };
   onSave: (
     matchId: string,
     homeScore: number,
     awayScore: number,
-  ) => void | Promise<void>;
+    confirmed: boolean,
+  ) => Promise<string | undefined>;
 }
 
 export function ScoreEntryForm({
@@ -27,6 +31,9 @@ export function ScoreEntryForm({
   groups = [],
   participantType = "team",
   onSave,
+  saving = false,
+  correction = false,
+  checkChange,
 }: ScoreEntryFormProps) {
   const { t } = useLocale();
   const formId = useId();
@@ -37,6 +44,8 @@ export function ScoreEntryForm({
     match.awayScore !== null ? String(match.awayScore) : "",
   );
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const ready = Boolean(match.homeTeamId && match.awayTeamId);
   const homeTeam = findTeam(teams, match.homeTeamId);
@@ -45,8 +54,9 @@ export function ScoreEntryForm({
   const awayName = awayTeam?.name ?? t("matches.waiting");
   const label = localizeMatchLabel(match, groups, t);
 
-  function handleSubmit(event: React.FormEvent) {
+  async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (saving || submitting) return;
     if (!ready) {
       setError(
         t(
@@ -60,8 +70,9 @@ export function ScoreEntryForm({
     const homeScore = Number(home);
     const awayScore = Number(away);
     if (
-      !Number.isInteger(homeScore) ||
-      !Number.isInteger(awayScore) ||
+      !home.trim() || !away.trim() ||
+      !Number.isSafeInteger(homeScore) ||
+      !Number.isSafeInteger(awayScore) ||
       homeScore < 0 ||
       awayScore < 0
     ) {
@@ -72,15 +83,29 @@ export function ScoreEntryForm({
       setError(t("score.errorDraw"));
       return;
     }
+    const impact = checkChange?.(homeScore, awayScore);
+    if (impact?.error) { setWarning(""); setError(impact.error); return; }
+    if (impact?.warning && impact.warning !== warning) {
+      setError("");
+      setWarning(impact.warning);
+      return;
+    }
     setError("");
-    onSave(match.id, homeScore, awayScore);
+    setSubmitting(true);
+    try {
+      const problem = await onSave(match.id, homeScore, awayScore, Boolean(impact?.warning));
+      setError(problem ?? "");
+      if (!problem) setWarning("");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <form
       onSubmit={handleSubmit}
       className="space-y-3 rounded-md border border-[var(--tf-line)] bg-[var(--tf-foam)] p-4"
-      aria-describedby={error ? `${formId}-error` : undefined}
+      aria-describedby={error ? `${formId}-error` : warning ? `${formId}-warning` : undefined}
     >
       <div className="space-y-2">
         <p className="text-xs font-medium uppercase tracking-wide text-[var(--tf-ink-muted)]">
@@ -103,8 +128,8 @@ export function ScoreEntryForm({
             inputMode="numeric"
             pattern="[0-9]*"
             value={home}
-            onChange={(e) => setHome(e.target.value)}
-            disabled={!ready}
+            onChange={(e) => { setHome(e.target.value); setWarning(""); }}
+            disabled={!ready || saving}
             required
             aria-required="true"
             className="min-h-11"
@@ -119,8 +144,8 @@ export function ScoreEntryForm({
             inputMode="numeric"
             pattern="[0-9]*"
             value={away}
-            onChange={(e) => setAway(e.target.value)}
-            disabled={!ready}
+            onChange={(e) => { setAway(e.target.value); setWarning(""); }}
+            disabled={!ready || saving}
             required
             aria-required="true"
             className="min-h-11"
@@ -138,9 +163,17 @@ export function ScoreEntryForm({
         </p>
       ) : null}
 
-      <Button type="submit" disabled={!ready} className="min-h-11">
-        {t("score.save")}
+      {warning ? (
+        <p id={`${formId}-warning`} role="alert" className="text-sm font-medium">{warning}</p>
+      ) : null}
+      <Button type="submit" disabled={!ready || saving || submitting} className="min-h-11">
+        {submitting ? t("score.saving") : warning ? t("score.confirm") : t(correction ? "score.saveCorrection" : "score.save")}
       </Button>
+      {warning && !saving ? (
+        <Button type="button" variant="ghost" onClick={() => setWarning("")} className="min-h-11">
+          {t("score.cancel")}
+        </Button>
+      ) : null}
     </form>
   );
 }

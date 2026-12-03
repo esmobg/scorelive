@@ -102,13 +102,14 @@ export type TournamentSaveResult =
   | { ok: true }
   | {
       ok: false;
-      error: "unauthorized" | "forbidden" | "sync_failed";
+      error: "unauthorized" | "forbidden" | "sync_failed" | "conflict";
     };
 
 interface TournamentStoreValue {
   tournaments: Tournament[];
   ready: boolean;
   save: (tournament: Tournament) => Promise<TournamentSaveResult>;
+  acceptTournament: (tournament: Tournament) => void;
   remove: (id: string) => Promise<void>;
   reset: () => void;
   getById: (id: string) => Tournament | undefined;
@@ -196,14 +197,18 @@ export function TournamentStoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const acceptTournament = useCallback((tournament: Tournament) => {
+    memoryCache = upsertLocal(tournament);
+    emit();
+  }, []);
+
   const save = useCallback(
     async (tournament: Tournament): Promise<TournamentSaveResult> => {
-      const optimistic = upsertLocal(tournament);
-      memoryCache = optimistic;
-      emit();
+      const expectedUpdatedAt = readStore().find((item) => item.id === tournament.id)?.updatedAt;
 
-      // Seed demos stay local-only.
+      // Apply demo changes locally; server-backed ones only after acknowledgment.
       if (!tournament.ownerUsername || tournament.id.startsWith("demo-")) {
+        acceptTournament(tournament);
         return { ok: true };
       }
 
@@ -228,9 +233,7 @@ export function TournamentStoreProvider({ children }: { children: ReactNode }) {
             return { ok: false, error: "sync_failed" };
           }
           const data = (await created.json()) as { tournament: Tournament };
-          const next = upsertLocal(data.tournament);
-          memoryCache = next;
-          emit();
+          acceptTournament(data.tournament);
           return { ok: true };
         }
         if (existing.status === 401) {
@@ -244,7 +247,7 @@ export function TournamentStoreProvider({ children }: { children: ReactNode }) {
           method: "PATCH",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tournament }),
+          body: JSON.stringify({ tournament, expectedUpdatedAt }),
         });
         if (patched.status === 401) {
           return { ok: false, error: "unauthorized" };
@@ -252,19 +255,21 @@ export function TournamentStoreProvider({ children }: { children: ReactNode }) {
         if (patched.status === 403) {
           return { ok: false, error: "forbidden" };
         }
+        if (patched.status === 409) {
+          await refreshTournament(tournament.id);
+          return { ok: false, error: "conflict" };
+        }
         if (!patched.ok) {
           return { ok: false, error: "sync_failed" };
         }
         const data = (await patched.json()) as { tournament: Tournament };
-        const next = upsertLocal(data.tournament);
-        memoryCache = next;
-        emit();
+        acceptTournament(data.tournament);
         return { ok: true };
       } catch {
         return { ok: false, error: "sync_failed" };
       }
     },
-    [],
+    [acceptTournament, refreshTournament],
   );
 
   const remove = useCallback(async (id: string) => {
@@ -301,6 +306,7 @@ export function TournamentStoreProvider({ children }: { children: ReactNode }) {
       tournaments,
       ready,
       save,
+      acceptTournament,
       remove,
       reset,
       getById,
@@ -311,6 +317,7 @@ export function TournamentStoreProvider({ children }: { children: ReactNode }) {
       tournaments,
       ready,
       save,
+      acceptTournament,
       remove,
       reset,
       getById,

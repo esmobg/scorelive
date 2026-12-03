@@ -140,7 +140,15 @@ export function applyKnockoutScore(
     return next;
   }
 
-  clearDownstream(next, match);
+  const oldDirection =
+    match.homeScore === null || match.awayScore === null
+      ? 0
+      : Math.sign(match.homeScore - match.awayScore);
+  const newDirection =
+    homeScore === null || awayScore === null ? 0 : Math.sign(homeScore - awayScore);
+  if (oldDirection !== newDirection) {
+    clearDownstream(next, match);
+  }
   match.homeScore = homeScore;
   match.awayScore = awayScore;
 

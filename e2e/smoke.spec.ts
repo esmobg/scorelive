@@ -278,7 +278,7 @@ test.describe("ScoreLive smoke", () => {
     await saveButton.click();
 
     await expect(
-      page.getByRole("status").filter({ hasText: "Резултатът е обновен" }),
+      page.getByRole("status").filter({ hasText: "Демо резултатът е записан само в този браузър" }),
     ).toBeAttached({ timeout: 5000 });
   });
 });
