@@ -132,6 +132,7 @@ export const en = {
   "manage.removeTeam": "Remove",
   "manage.noTeams": "No teams yet.",
   "manage.noPlayers": "No players yet.",
+  "manage.rosterLocked": "The participant list and fixtures are locked to preserve recorded scores.",
   "manage.generate": "Generate fixtures",
   "manage.errorTeamName": "Enter a team name.",
   "manage.errorPlayerName": "Enter a player name.",

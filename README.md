@@ -149,6 +149,13 @@ Built-in demo admin is **enabled in local development** and **disabled on produc
 
 Schema auto-migrates on first API use (`ensureSchema`) for new tables (`sessions`, `auth_rate_limits`).
 
+## Before a live event
+
+- Run `npm run lint`, `npm test`, `npm run build`, and `npm run test:e2e`. The browser suite includes a registered organizer and a separate guest following two score updates.
+- In a staging deployment, create a small trial tournament, generate fixtures, enter scores, and confirm the results update in an independent browser. After the first score, the organizer screen locks roster changes and fixture regeneration to protect recorded results.
+- Verify `/api/health` reports `db: "turso"` on the production URL. Confirm a password reset email actually arrives for a test organizer if self-service recovery is offered.
+- Test the organizer and public match views with a keyboard and a screen reader before relying on them at an event.
+
 ## Out of scope
 
 OAuth, payments, accelerated/Dutch Swiss variants, automatic migration of every old localStorage tournament, referee assignment, drag-drop scheduler, native apps, TV slideshow mode. (Password reset is in scope: email via Resend when configured, otherwise server-log delivery.)

@@ -20,11 +20,14 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE },
+      },
     },
   ],
   webServer: {
-    command: `npm run build && npm run start -- --port ${PORT} --hostname 127.0.0.1`,
+    command: `mkdir -p .data && npm run build && npm run start -- --port ${PORT} --hostname 127.0.0.1`,
     url: baseURL,
     reuseExistingServer: false,
     timeout: 180_000,

@@ -103,7 +103,8 @@ export function RegisterPage() {
         return;
       }
       await refresh();
-      window.location.assign("/organize");
+      // Reload the route so a prefetched guest redirect cannot outlive the new cookie.
+      window.location.replace("/organize");
     } catch {
       setError(messageFor("generic"));
       setPending(false);

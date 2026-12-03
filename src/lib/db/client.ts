@@ -2,6 +2,7 @@ import { createClient, type Client } from "@libsql/client";
 import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
 import * as schema from "@/lib/db/schema";
 import path from "node:path";
+import { mkdirSync } from "node:fs";
 
 export type AppDatabase = LibSQLDatabase<typeof schema>;
 
@@ -18,7 +19,9 @@ function resolveDatabaseUrl(): string {
     return configured;
   }
   // Local / test fallback — file-backed libSQL (not for multi-instance prod).
-  const filePath = path.join(process.cwd(), ".data", "scorelive.db");
+  const dataDir = path.join(process.cwd(), ".data");
+  mkdirSync(dataDir, { recursive: true });
+  const filePath = path.join(dataDir, "scorelive.db");
   return `file:${filePath}`;
 }
 

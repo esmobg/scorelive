@@ -1,25 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 interface LiveScoreRegionProps {
-  message: string;
+  event: { message: string } | null;
 }
 
 /** Polite aria-live region for score update announcements. */
-export function LiveScoreRegion({ message }: LiveScoreRegionProps) {
+export function LiveScoreRegion({ event }: LiveScoreRegionProps) {
   const [announcement, setAnnouncement] = useState("");
-  const last = useRef("");
 
   useEffect(() => {
-    if (!message || message === last.current) {
-      return;
-    }
-    last.current = message;
-    setAnnouncement("");
-    const id = window.setTimeout(() => setAnnouncement(message), 50);
-    return () => window.clearTimeout(id);
-  }, [message]);
+    if (!event) return;
+    // Clear first so two successive events with the same text are announced.
+    const clearId = window.setTimeout(() => setAnnouncement(""), 0);
+    const speakId = window.setTimeout(() => setAnnouncement(event.message), 75);
+    return () => {
+      window.clearTimeout(clearId);
+      window.clearTimeout(speakId);
+    };
+  }, [event]);
 
   return (
     <div

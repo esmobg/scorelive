@@ -128,6 +128,7 @@ export const bg = {
   "manage.removeTeam": "Премахни",
   "manage.noTeams": "Все още няма отбори.",
   "manage.noPlayers": "Все още няма играчи.",
+  "manage.rosterLocked": "Списъкът с участници и програмата са заключени, за да се запазят въведените резултати.",
   "manage.generate": "Генерирай мачове",
   "manage.errorTeamName": "Въведете име на отбор.",
   "manage.errorPlayerName": "Въведете име на играч.",

@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -43,29 +44,38 @@ function readStoredLocale(): Locale {
   return "bg";
 }
 
+const LOCALE_CHANGE_EVENT = "scorelive:locale-change";
+const serverLocale = (): Locale => "bg";
+
+function subscribeToLocale(notify: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === LOCALE_STORAGE_KEY || event.key === null) notify();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(LOCALE_CHANGE_EVENT, notify);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(LOCALE_CHANGE_EVENT, notify);
+  };
+}
+
 export function LocaleProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>("bg");
-  const [ready, setReady] = useState(false);
+  const storedLocale = useSyncExternalStore(subscribeToLocale, readStoredLocale, serverLocale);
+  const [override, setOverride] = useState<Locale | null>(null);
+  const locale = override ?? storedLocale;
 
   useEffect(() => {
-    setLocaleState(readStoredLocale());
-    setReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!ready) {
-      return;
-    }
     document.documentElement.lang = locale;
-    try {
-      window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
-    } catch {
-      // ignore
-    }
-  }, [locale, ready]);
+  }, [locale]);
 
   const setLocale = useCallback((next: Locale) => {
-    setLocaleState(next);
+    try {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+      setOverride(null);
+      window.dispatchEvent(new Event(LOCALE_CHANGE_EVENT));
+    } catch {
+      setOverride(next);
+    }
   }, []);
 
   const value = useMemo<LocaleContextValue>(() => {

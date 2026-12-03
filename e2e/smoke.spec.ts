@@ -91,7 +91,7 @@ test.describe("ScoreLive smoke", () => {
     await expect(
       page.getByRole("heading", { name: "Тестов турнир" }),
     ).toBeVisible();
-    await page.getByLabel("Нов отбор / участник").fill("Отбор А");
+    await page.getByLabel("Нов отбор").fill("Отбор А");
     await page.getByRole("button", { name: "Добави" }).click();
     await expect(page.getByText("Отбор А")).toBeVisible();
     await expect(page.getByText("BG", { exact: true }).first()).toBeVisible();

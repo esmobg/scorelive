@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   addTeam,
   canGenerateNextSwissRound,
@@ -48,6 +48,7 @@ function canMutateTournament(
 
 export function OrganizeManagePage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const id = params.id;
   const { getById, save, ready } = useTournamentStore();
   const { username } = useAuth();
@@ -57,7 +58,7 @@ export function OrganizeManagePage() {
   const [countryCode, setCountryCode] = useState("BG");
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>();
   const [logoStatus, setLogoStatus] = useState("");
-  const [liveMessage, setLiveMessage] = useState("");
+  const [liveEvent, setLiveEvent] = useState<{ message: string } | null>(null);
   const [formError, setFormError] = useState("");
 
   const pendingMatches = useMemo(() => {
@@ -113,6 +114,10 @@ export function OrganizeManagePage() {
   }
 
   const isIndividual = tournament.participantType === "individual";
+  const hasResults = tournament.matches.some(
+    (match) => match.homeTeamId && match.awayTeamId &&
+      match.homeScore !== null && match.awayScore !== null,
+  );
 
   async function handleLogoChange(file: File | null) {
     if (!file) {
@@ -143,7 +148,7 @@ export function OrganizeManagePage() {
       return false;
     }
     if (result.error === "unauthorized") {
-      window.location.href = `/login?next=${encodeURIComponent(`/organize/${id}`)}`;
+      router.replace(`/login?next=${encodeURIComponent(`/organize/${id}`)}`);
       return true;
     }
     if (result.error === "forbidden") {
@@ -156,6 +161,7 @@ export function OrganizeManagePage() {
 
   async function handleAddTeam(event: React.FormEvent) {
     event.preventDefault();
+    if (hasResults) return;
     if (!teamName.trim()) {
       setFormError(
         t(isIndividual ? "manage.errorPlayerName" : "manage.errorTeamName"),
@@ -182,7 +188,14 @@ export function OrganizeManagePage() {
     setLogoStatus("");
   }
 
+  async function handleRemoveTeam(teamId: string) {
+    if (hasResults) return;
+    setFormError("");
+    reportSaveError(await save(removeTeam(tournament!, teamId)));
+  }
+
   async function handleGenerate() {
+    if (hasResults) return;
     if (tournament!.teams.length < 2) {
       setFormError(
         t(isIndividual ? "manage.errorMinPlayers" : "manage.errorMinTeams"),
@@ -194,7 +207,7 @@ export function OrganizeManagePage() {
     if (reportSaveError(result)) {
       return;
     }
-    setLiveMessage(t("manage.fixturesGenerated"));
+    setLiveEvent({ message: t("manage.fixturesGenerated") });
   }
 
   async function handleNextSwissRound() {
@@ -207,7 +220,7 @@ export function OrganizeManagePage() {
     if (reportSaveError(result)) {
       return;
     }
-    setLiveMessage(t("manage.nextSwissRoundDone"));
+    setLiveEvent({ message: t("manage.nextSwissRoundDone") });
   }
 
   async function handleScore(
@@ -229,19 +242,14 @@ export function OrganizeManagePage() {
     const away =
       tournament!.teams.find((team) => team.id === match?.awayTeamId)?.name ??
       "";
-    setLiveMessage(
-      t("manage.scoreUpdated", {
-        home,
-        homeScore,
-        awayScore,
-        away,
-      }),
-    );
+    setLiveEvent({
+      message: t("manage.scoreUpdated", { home, homeScore, awayScore, away }),
+    });
   }
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-10 sm:px-6">
-      <LiveScoreRegion message={liveMessage} />
+      <LiveScoreRegion event={liveEvent} />
 
       <header className="space-y-2">
         <p className="text-sm font-medium text-[var(--tf-ink-muted)]">
@@ -273,98 +281,103 @@ export function OrganizeManagePage() {
         </TabsList>
 
         <TabsContent value="teams" className="space-y-4 pt-4">
-          <form onSubmit={handleAddTeam} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="team-name">
-                  {t(isIndividual ? "manage.playerName" : "manage.teamName")}
-                </Label>
-                <Input
-                  id="team-name"
-                  value={teamName}
-                  onChange={(e) => setTeamName(e.target.value)}
-                  autoComplete="off"
-                  className="min-h-11"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="team-country">
-                  {t(
-                    isIndividual
-                      ? "manage.countryOptional"
-                      : "manage.country",
-                  )}
-                </Label>
-                <Select
-                  value={countryCode}
-                  onValueChange={(value) => {
-                    if (typeof value === "string") {
-                      setCountryCode(value);
-                    }
-                  }}
-                >
-                  <SelectTrigger id="team-country" className="w-full min-h-11">
-                    <SelectValue>
-                      {countryDisplayName(countryCode, locale)}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {COUNTRIES.map((country) => (
-                      <SelectItem key={country.code} value={country.code}>
-                        {locale === "bg" ? country.nameBg : country.nameEn} (
-                        {country.code})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {!isIndividual ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="team-logo">{t("manage.logo")}</Label>
-                <Input
-                  id="team-logo"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="min-h-11 cursor-pointer pt-2"
-                  onChange={(e) => {
-                    void handleLogoChange(e.target.files?.[0] ?? null);
-                  }}
-                />
-                <p className="text-xs text-[var(--tf-ink-muted)]">
-                  {t("manage.logoHelp")}
-                </p>
-                <div aria-live="polite" className="min-h-5 text-sm font-medium text-[var(--tf-danger)]">
-                  {logoStatus}
+          {hasResults ? (
+            <p className="text-[var(--tf-ink-muted)]">{t("manage.rosterLocked")}</p>
+          ) : null}
+          <form onSubmit={handleAddTeam}>
+            <fieldset disabled={hasResults} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="team-name">
+                    {t(isIndividual ? "manage.playerName" : "manage.teamName")}
+                  </Label>
+                  <Input
+                    id="team-name"
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                    autoComplete="off"
+                    className="min-h-11"
+                  />
                 </div>
-                {logoDataUrl ? (
-                  <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={logoDataUrl}
-                      alt=""
-                      className="h-11 w-11 rounded-md border border-[var(--tf-line)] object-cover"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="min-h-11"
-                      onClick={() => {
-                        setLogoDataUrl(undefined);
-                        setLogoStatus("");
-                      }}
-                    >
-                      {t("manage.logoClear")}
-                    </Button>
-                  </div>
-                ) : null}
+                <div className="space-y-1.5">
+                  <Label htmlFor="team-country">
+                    {t(
+                      isIndividual
+                        ? "manage.countryOptional"
+                        : "manage.country",
+                    )}
+                  </Label>
+                  <Select
+                    value={countryCode}
+                    onValueChange={(value) => {
+                      if (typeof value === "string") {
+                        setCountryCode(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="team-country" className="w-full min-h-11">
+                      <SelectValue>
+                        {countryDisplayName(countryCode, locale)}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {COUNTRIES.map((country) => (
+                        <SelectItem key={country.code} value={country.code}>
+                          {locale === "bg" ? country.nameBg : country.nameEn} (
+                          {country.code})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-            ) : null}
 
-            <Button type="submit" className="min-h-11">
-              {t("manage.addTeam")}
-            </Button>
+              {!isIndividual ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="team-logo">{t("manage.logo")}</Label>
+                  <Input
+                    id="team-logo"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="min-h-11 cursor-pointer pt-2"
+                    onChange={(e) => {
+                      void handleLogoChange(e.target.files?.[0] ?? null);
+                    }}
+                  />
+                  <p className="text-xs text-[var(--tf-ink-muted)]">
+                    {t("manage.logoHelp")}
+                  </p>
+                  <div aria-live="polite" className="min-h-5 text-sm font-medium text-[var(--tf-danger)]">
+                    {logoStatus}
+                  </div>
+                  {logoDataUrl ? (
+                    <div className="flex items-center gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={logoDataUrl}
+                        alt=""
+                        className="h-11 w-11 rounded-md border border-[var(--tf-line)] object-cover"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="min-h-11"
+                        onClick={() => {
+                          setLogoDataUrl(undefined);
+                          setLogoStatus("");
+                        }}
+                      >
+                        {t("manage.logoClear")}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <Button type="submit" className="min-h-11">
+                {t("manage.addTeam")}
+              </Button>
+            </fieldset>
           </form>
 
           {formError ? (
@@ -389,9 +402,8 @@ export function OrganizeManagePage() {
                     type="button"
                     variant="ghost"
                     className="min-h-11"
-                    onClick={() => {
-                      void save(removeTeam(tournament, team.id));
-                    }}
+                    disabled={hasResults}
+                    onClick={() => void handleRemoveTeam(team.id)}
                   >
                     {t("manage.removeTeam")}
                   </Button>
@@ -400,7 +412,7 @@ export function OrganizeManagePage() {
             </ul>
           )}
           <div className="flex flex-wrap gap-3">
-            <Button type="button" onClick={() => void handleGenerate()} className="min-h-11">
+            <Button type="button" disabled={hasResults} onClick={() => void handleGenerate()} className="min-h-11">
               {t("manage.generate")}
             </Button>
             {tournament.format === "swiss" ? (

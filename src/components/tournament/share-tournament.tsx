@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { facebookShareUrl, xShareUrl } from "@/lib/social";
+import { useState, useSyncExternalStore } from "react";
+import { facebookShareUrl, SITE_URL, xShareUrl } from "@/lib/social";
 import { useLocale } from "@/i18n/locale-provider";
 import { Button } from "@/components/ui/button";
 
@@ -10,22 +10,18 @@ interface ShareTournamentProps {
   path: string;
 }
 
+const subscribe = () => () => {};
+const getOrigin = () => window.location.origin;
+const getServerOrigin = () => SITE_URL;
+const canShare = () => typeof navigator.share === "function";
+const cannotShare = () => false;
+
 export function ShareTournament({ title, path }: ShareTournamentProps) {
   const { t } = useLocale();
-  const [url, setUrl] = useState(path);
+  const origin = useSyncExternalStore(subscribe, getOrigin, getServerOrigin);
+  const canNativeShare = useSyncExternalStore(subscribe, canShare, cannotShare);
+  const url = new URL(path, origin).toString();
   const [copied, setCopied] = useState(false);
-  const [canNativeShare, setCanNativeShare] = useState(false);
-
-  useEffect(() => {
-    const absolute =
-      typeof window !== "undefined"
-        ? new URL(path, window.location.origin).toString()
-        : path;
-    setUrl(absolute);
-    setCanNativeShare(
-      typeof navigator !== "undefined" && typeof navigator.share === "function",
-    );
-  }, [path]);
 
   async function handleCopy() {
     try {

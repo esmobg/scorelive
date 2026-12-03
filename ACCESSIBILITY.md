@@ -1,6 +1,6 @@
 # Accessibility statement — ScoreLive
 
-ScoreLive aims for **WCAG 2.2 Level AAA** for the MVP surfaces (discover, organize, public tournament).
+ScoreLive aims for **WCAG 2.2 Level AAA** on the discover, organizer, and public tournament pages. This is a target, not a conformance claim.
 
 ## What we ship
 
@@ -13,7 +13,7 @@ ScoreLive aims for **WCAG 2.2 Level AAA** for the MVP surfaces (discover, organi
 | Contrast | Body text tokens target ≥ 7:1 (`--tf-ink` on mist/foam backgrounds) |
 | Controls | Native `<button>` / `<a>` / labelled inputs; ≥44px touch targets on primary actions and tabs |
 | Tables | Standings use `<table>` with column headers |
-| Live updates | Score saves and logo upload errors announce via polite `aria-live` |
+| Live updates | Score saves, public score refreshes, and logo upload errors use polite live regions |
 | Motion | Decorative hero motion disabled under `prefers-reduced-motion` |
 | Team identity | Flags include ISO code + country name in `aria-label` (not color alone); logos use team-name alt text |
 | Keyboard | Create tournament, add teams (country + logo), generate fixtures, and score entry are keyboard operable |
@@ -31,7 +31,7 @@ ScoreLive aims for **WCAG 2.2 Level AAA** for the MVP surfaces (discover, organi
 ## Known MVP limits
 
 - Knockout draws are rejected (must pick a winner) — communicated as an inline alert
-- Demo data lives in `localStorage` only (no multi-user sync); soft `ownerUsername` ACL is client-side only
+- Demo edits live only in `localStorage`. Registered organizers’ tournaments sync to the database; write access is enforced by the API.
 - Built-in demo admin is local/e2e only unless `DEMO_ADMIN_ENABLED=true` on the deployment
 - Team logos accept raster images only (PNG/JPEG/WebP) — SVG uploads are rejected
 - Third-party browser extensions may affect focus order
