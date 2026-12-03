@@ -156,9 +156,15 @@ Schema auto-migrates on first API use (`ensureSchema`) for new tables (`sessions
 - Verify `/api/health` reports `db: "turso"` on the production URL. Confirm a password reset email actually arrives for a test organizer if self-service recovery is offered.
 - Test the organizer and public match views with a keyboard and a screen reader before relying on them at an event.
 
+## Venue and stream scoreboard
+
+Open any public tournament and choose **Отвори табло / Open scoreboard**. The board shows up to three completed and three upcoming fixtures in schedule order, not a match-in-progress indicator. A loss of connectivity keeps the last received scores visible and marks the view as stale until it reconnects. Seed demos use fixed data and are labeled as such.
+
+For a TV or projector, use the board's **Full screen** button. For Streamlabs Desktop, paste **Streamlabs Browser Source URL** into a Browser Source and start with 1920 × 1080. The URL uses `?mode=stream` to hide the controls, with optional `&lang=en`. The QR code is generated locally by ScoreLive and links viewers to the public tournament page.
+
 ## Out of scope
 
-OAuth, payments, accelerated/Dutch Swiss variants, automatic migration of every old localStorage tournament, referee assignment, drag-drop scheduler, native apps, TV slideshow mode. (Password reset is in scope: email via Resend when configured, otherwise server-log delivery.)
+OAuth, payments, accelerated/Dutch Swiss variants, automatic migration of every old localStorage tournament, referee assignment, drag-drop scheduler, native apps. (Password reset is in scope: email via Resend when configured, otherwise server-log delivery.)
 
 ## License
 

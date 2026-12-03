@@ -190,6 +190,12 @@ export function PublicTournamentPage() {
         <div className="flex flex-wrap items-center gap-3">
           <FavoriteToggle tournamentId={tournament.id} />
           <Link
+            href={`/board/${encodeURIComponent(tournament.id)}`}
+            className="inline-flex min-h-11 items-center rounded-md border border-[var(--tf-line)] px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            {t("board.open")}
+          </Link>
+          <Link
             href={`/organize/${tournament.id}`}
             className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tf-accent)]"
           >
