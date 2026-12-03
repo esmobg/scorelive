@@ -42,7 +42,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  let body: { tournament?: unknown };
+  let body: { tournament?: unknown; expectedUpdatedAt?: unknown };
   try {
     body = (await request.json()) as { tournament?: unknown };
   } catch {
@@ -59,10 +59,27 @@ export async function PATCH(request: Request, context: RouteContext) {
     participantType: coerceParticipantType(body.tournament.participantType),
     ownerUsername: user.username,
     createdAt: stored.tournament.createdAt,
+    branding: stored.tournament.branding,
   };
 
-  const saved = await updateTournamentPayload(id, next);
-  return NextResponse.json({ tournament: saved });
+  if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== stored.tournament.updatedAt) {
+    return NextResponse.json({ error: "conflict" }, { status: 409 });
+  }
+  // Score changes go through the specialized owner-only endpoint.
+  const nextMatches = new Map(next.matches.map((match) => [match.id, match]));
+  for (const match of stored.tournament.matches) {
+    if (!match.homeTeamId || !match.awayTeamId ||
+        match.homeScore === null || match.awayScore === null) continue;
+    const candidate = nextMatches.get(match.id);
+    if (!candidate || candidate.homeTeamId !== match.homeTeamId ||
+        candidate.awayTeamId !== match.awayTeamId ||
+        candidate.homeScore !== match.homeScore || candidate.awayScore !== match.awayScore) {
+      return NextResponse.json({ error: "conflict" }, { status: 409 });
+    }
+  }
+  const saved = await updateTournamentPayload(stored.row, next);
+  if (!saved) return NextResponse.json({ error: "conflict" }, { status: 409 });
+  return NextResponse.json({ tournament: saved.tournament });
 }
 
 export async function DELETE(request: Request, context: RouteContext) {

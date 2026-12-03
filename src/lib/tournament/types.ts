@@ -1,3 +1,5 @@
+import type { TournamentBranding } from "./branding";
+
 export type TournamentFormat =
   | "groups"
   | "knockout"
@@ -83,6 +85,7 @@ export interface Tournament {
    * Owner username. Server-backed tournaments always set this; seed demos omit it.
    */
   ownerUsername?: string;
+  branding?: TournamentBranding;
   createdAt: string;
   updatedAt: string;
 }

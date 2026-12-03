@@ -79,6 +79,7 @@ export async function POST(request: Request) {
     id,
     participantType: coerceParticipantType(incoming.participantType),
     ownerUsername: user.username,
+    branding: undefined,
   };
 
   try {

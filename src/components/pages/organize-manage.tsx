@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   addTeam,
@@ -9,7 +9,7 @@ import {
   generateFixtures,
   generateNextSwissRound,
   removeTeam,
-  setMatchScore,
+  sortMatches,
 } from "@/lib/tournament";
 import { COUNTRIES, countryDisplayName } from "@/lib/countries";
 import { compressLogoFile } from "@/lib/logo-compress";
@@ -18,7 +18,10 @@ import { useTournamentStore } from "@/lib/storage/use-tournament-store";
 import type { Tournament } from "@/lib/tournament";
 import { formatLabel } from "@/i18n";
 import { useLocale } from "@/i18n/locale-provider";
+import { TournamentBrandingForm } from "@/components/tournament/tournament-branding-form";
 import { LiveScoreRegion } from "@/components/a11y/live-score-region";
+import { hasRecordedScore, planScoreEdit } from "@/lib/tournament/score-edit";
+import { ScoreCorrectionHistory } from "@/components/tournament/score-correction-history";
 import { ScoreEntryForm } from "@/components/tournament/score-entry-form";
 import { MatchList } from "@/components/tournament/match-list";
 import { TeamBadge } from "@/components/tournament/team-badge";
@@ -50,7 +53,7 @@ export function OrganizeManagePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = params.id;
-  const { getById, save, ready } = useTournamentStore();
+  const { getById, save, ready, acceptTournament, refreshTournament } = useTournamentStore();
   const { username } = useAuth();
   const tournament = getById(id);
   const { locale, t } = useLocale();
@@ -60,16 +63,16 @@ export function OrganizeManagePage() {
   const [logoStatus, setLogoStatus] = useState("");
   const [liveEvent, setLiveEvent] = useState<{ message: string } | null>(null);
   const [formError, setFormError] = useState("");
+  const [scoreFailure, setScoreFailure] = useState("");
+  const [scoreSaving, setScoreSaving] = useState(false);
+  const scoreLock = useRef(false);
 
-  const pendingMatches = useMemo(() => {
-    if (!tournament) return [];
-    return tournament.matches.filter(
-      (m) =>
-        m.homeTeamId &&
-        m.awayTeamId &&
-        (m.homeScore === null || m.awayScore === null),
-    );
-  }, [tournament]);
+  const availableMatches = useMemo(() =>
+    sortMatches((tournament?.matches ?? []).filter((match) => match.homeTeamId && match.awayTeamId)),
+    [tournament],
+  );
+  const pendingMatches = availableMatches.filter((match) => !hasRecordedScore(match));
+  const finishedMatches = availableMatches.filter(hasRecordedScore);
 
   if (!ready) {
     return (
@@ -155,7 +158,7 @@ export function OrganizeManagePage() {
       setFormError(t("manage.forbiddenBody"));
       return true;
     }
-    setFormError(t("manage.errorSync"));
+    setFormError(t(result.error === "conflict" ? "score.conflict" : "manage.errorSync"));
     return true;
   }
 
@@ -223,28 +226,78 @@ export function OrganizeManagePage() {
     setLiveEvent({ message: t("manage.nextSwissRoundDone") });
   }
 
+  const isDemo = !tournament.ownerUsername || tournament.id.startsWith("demo-");
+
+  function scoreProblem(code: string): string {
+    if (code === "conflict") return t("score.conflict");
+    if (code === "downstream_scored") return t("score.downstreamScored");
+    if (code === "knockout_seeded") return t("score.knockoutSeeded");
+    if (code === "invalid_score") return t("score.errorNumbers");
+    return t("score.notConfirmed");
+  }
+
+  function checkScore(matchId: string, homeScore: number, awayScore: number) {
+    const plan = planScoreEdit(tournament!, matchId, homeScore, awayScore);
+    if (!plan.ok) return { error: scoreProblem(plan.error) };
+    if (plan.warning) return {
+      warning: t(plan.warning === "winner_changes" ? "score.winnerChanges" : "score.swissPairingsKept"),
+    };
+    return {};
+  }
+
   async function handleScore(
     matchId: string,
     homeScore: number,
     awayScore: number,
-  ) {
-    // Scores persist only via owner-checked PATCH /api/tournaments/[id].
-    const match = tournament!.matches.find((m) => m.id === matchId);
-    const next = setMatchScore(tournament!, matchId, homeScore, awayScore);
-    setFormError("");
-    const result = await save(next);
-    if (reportSaveError(result)) {
-      return;
+    confirmed: boolean,
+  ): Promise<string | undefined> {
+    if (scoreLock.current) return t("score.saving");
+    const plan = planScoreEdit(tournament!, matchId, homeScore, awayScore);
+    if (!plan.ok) return scoreProblem(plan.error);
+    if (plan.warning && !confirmed) return t("score.notConfirmed");
+    if (plan.tournament === tournament) return t("score.noChange");
+
+    scoreLock.current = true;
+    setScoreSaving(true);
+    setScoreFailure("");
+    setLiveEvent(null);
+    try {
+      if (isDemo) {
+        const result = await save(plan.tournament);
+        if (!result.ok) return scoreProblem(result.error);
+      } else {
+        const response = await fetch(`/api/tournaments/${encodeURIComponent(id)}/scores`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ matchId, home: homeScore, away: awayScore, expectedUpdatedAt: tournament!.updatedAt, confirm: confirmed }),
+        });
+        if (response.status === 401) {
+          router.replace(`/login?next=${encodeURIComponent(`/organize/${id}`)}`);
+          return undefined;
+        }
+        if (!response.ok) {
+          const data = (await response.json().catch(() => ({}))) as { error?: string };
+          const problem = scoreProblem(data.error ?? "");
+          if (data.error === "conflict") {
+            setScoreFailure(problem);
+            await refreshTournament(id);
+            return undefined;
+          }
+          return problem;
+        }
+        const data = (await response.json()) as { tournament: Tournament };
+        acceptTournament(data.tournament);
+      }
+      const home = tournament!.teams.find((team) => team.id === plan.match.homeTeamId)?.name ?? "";
+      const away = tournament!.teams.find((team) => team.id === plan.match.awayTeamId)?.name ?? "";
+      setLiveEvent({ message: t(isDemo ? "score.demoSaved" : "manage.scoreUpdated", { home, homeScore, awayScore, away }) });
+      return undefined;
+    } catch {
+      return t("score.notConfirmed");
+    } finally {
+      scoreLock.current = false;
+      setScoreSaving(false);
     }
-    const home =
-      tournament!.teams.find((team) => team.id === match?.homeTeamId)?.name ??
-      "";
-    const away =
-      tournament!.teams.find((team) => team.id === match?.awayTeamId)?.name ??
-      "";
-    setLiveEvent({
-      message: t("manage.scoreUpdated", { home, homeScore, awayScore, away }),
-    });
   }
 
   return (
@@ -272,12 +325,13 @@ export function OrganizeManagePage() {
       </header>
 
       <Tabs defaultValue="teams">
-        <TabsList aria-label={t("manage.tabsLabel")}>
+        <TabsList aria-label={t("manage.tabsLabel")} className="max-w-full flex-wrap justify-start gap-y-1">
           <TabsTrigger value="teams">
             {t(isIndividual ? "manage.tabPlayers" : "manage.tabTeams")}
           </TabsTrigger>
           <TabsTrigger value="fixtures">{t("manage.tabFixtures")}</TabsTrigger>
           <TabsTrigger value="scores">{t("manage.tabScores")}</TabsTrigger>
+          {!isDemo && <TabsTrigger value="branding">{t("brand.tab")}</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="teams" className="space-y-4 pt-4">
@@ -452,30 +506,46 @@ export function OrganizeManagePage() {
           ) : null}
         </TabsContent>
 
-        <TabsContent value="scores" className="space-y-4 pt-4">
-          {pendingMatches.length === 0 ? (
-            <p className="text-[var(--tf-ink-muted)]">
-              {tournament.matches.length === 0
-                ? t("manage.scoresNeedFixtures")
-                : t("manage.scoresAllDone")}
-            </p>
-          ) : null}
-          <div className="space-y-4">
-            {(pendingMatches.length > 0
-              ? pendingMatches
-              : tournament.matches.filter((m) => m.homeTeamId && m.awayTeamId)
-            ).map((match) => (
-              <ScoreEntryForm
-                key={`${match.id}-${match.homeScore}-${match.awayScore}`}
-                match={match}
-                teams={tournament.teams}
-                groups={tournament.groups}
-                participantType={tournament.participantType}
-                onSave={handleScore}
-              />
+        <TabsContent value="scores" className="space-y-5 pt-4">
+          {scoreFailure ? <p role="alert" className="font-medium text-[var(--tf-danger)]">{scoreFailure}</p> : null}
+          {liveEvent ? <p aria-hidden="true" className="font-medium text-[var(--tf-accent-deep)]">{liveEvent.message}</p> : null}
+          <section aria-labelledby="score-pending-heading" className="space-y-3">
+            <h2 id="score-pending-heading" className="text-xl font-semibold">{t("score.pendingMatches")}</h2>
+            {pendingMatches.length === 0 ? (
+              <p>{t(tournament.matches.length === 0 ? "manage.scoresNeedFixtures" :
+                finishedMatches.length > 0
+                  ? "manage.scoresAllDone" : "score.noPending")}</p>
+            ) : null}
+            {pendingMatches.map((match) => (
+              <ScoreEntryForm key={`${match.id}-${match.homeTeamId}-${match.awayTeamId}`} match={match}
+                teams={tournament.teams} groups={tournament.groups} participantType={tournament.participantType}
+                saving={scoreSaving} checkChange={(home, away) => checkScore(match.id, home, away)} onSave={handleScore} />
             ))}
-          </div>
+          </section>
+          {finishedMatches.length > 0 ? (
+            <section aria-labelledby="score-finished-heading" className="space-y-3">
+              <h2 id="score-finished-heading" className="text-xl font-semibold">{t("score.finishedMatches")}</h2>
+              {finishedMatches.map((match) => {
+                const home = tournament.teams.find((team) => team.id === match.homeTeamId)?.name ?? "";
+                const away = tournament.teams.find((team) => team.id === match.awayTeamId)?.name ?? "";
+                return (
+                  <details key={match.id} className="rounded-md border border-[var(--tf-line)] p-3">
+                    <summary className="cursor-pointer rounded-sm py-2 font-semibold focus-visible:outline focus-visible:outline-2">
+                      {t("score.correctMatch", { home, away, homeScore: match.homeScore, awayScore: match.awayScore })}
+                    </summary>
+                    <ScoreEntryForm key={`${match.homeScore}:${match.awayScore}`} match={match}
+                      teams={tournament.teams} groups={tournament.groups} participantType={tournament.participantType}
+                      correction saving={scoreSaving} checkChange={(home, away) => checkScore(match.id, home, away)} onSave={handleScore} />
+                  </details>
+                );
+              })}
+            </section>
+          ) : null}
+          {!isDemo && <ScoreCorrectionHistory key={tournament.updatedAt} tournamentId={id} />}
         </TabsContent>
+        {!isDemo && <TabsContent value="branding" className="pt-4">
+          <TournamentBrandingForm key={tournament.id} tournament={tournament} />
+        </TabsContent>}
       </Tabs>
     </div>
   );

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createTranslator, type Locale, type TranslateFn } from "@/i18n";
 import { useLocale } from "@/i18n/locale-provider";
+import { TournamentLogo } from "@/components/tournament/tournament-branding";
 import { LiveScoreRegion } from "@/components/a11y/live-score-region";
 import { LIVE_POLL_MS, localizeMatchLabel, sortMatches, tournamentLiveFingerprint, type Match, type Tournament } from "@/lib/tournament";
 
@@ -154,6 +155,7 @@ export function ScoreboardPage({ id, demo, publicPath, publicUrl, qr, stream, la
       <div className="board-inner">
         <header className="board-header">
           <div>
+            <TournamentLogo src={tournament?.branding?.logoDataUrl} className="board-tournament-logo" />
             <p className="board-brand">ScoreLive <span>· {t("board.title")}</span></p>
             <h1>{tournament?.name ?? t("board.title")}</h1>
             {tournament && <p>{tournament.sport}</p>}

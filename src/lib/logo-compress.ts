@@ -42,7 +42,10 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * Read a team logo file and produce a compressed JPEG data URL for localStorage.
  * SVG and other non-raster types are rejected.
  */
-export async function compressLogoFile(file: File): Promise<LogoCompressResult> {
+export async function compressLogoFile(
+  file: File,
+  options: { maxEdge?: number; preserveTransparency?: boolean } = {},
+): Promise<LogoCompressResult> {
   if (!ALLOWED.has(file.type)) {
     return { ok: false, error: "type" };
   }
@@ -61,7 +64,7 @@ export async function compressLogoFile(file: File): Promise<LogoCompressResult> 
       return { ok: false, error: "type" };
     }
     const img = await loadImage(original);
-    const scale = Math.min(1, MAX_EDGE / Math.max(img.width, img.height, 1));
+    const scale = Math.min(1, (options.maxEdge ?? MAX_EDGE) / Math.max(img.width, img.height, 1));
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));
     const canvas = document.createElement("canvas");
@@ -72,7 +75,7 @@ export async function compressLogoFile(file: File): Promise<LogoCompressResult> 
       return { ok: false, error: "read" };
     }
     ctx.drawImage(img, 0, 0, width, height);
-    const dataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+    const dataUrl = options.preserveTransparency ? canvas.toDataURL("image/webp", 0.85) : canvas.toDataURL("image/jpeg", JPEG_QUALITY);
     if (dataUrl.length > 180_000) {
       return { ok: false, error: "size" };
     }

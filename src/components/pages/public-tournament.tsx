@@ -18,6 +18,7 @@ import { BracketView } from "@/components/tournament/bracket-view";
 import { MatchList } from "@/components/tournament/match-list";
 import { FavoriteToggle } from "@/components/tournament/favorite-toggle";
 import { ShareTournament } from "@/components/tournament/share-tournament";
+import { TournamentBrandDetails, TournamentLogo } from "@/components/tournament/tournament-branding";
 import { LiveScoreRegion } from "@/components/a11y/live-score-region";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -176,6 +177,7 @@ export function PublicTournamentPage() {
             {t("public.live")}
           </span>
         </div>
+        <TournamentLogo src={tournament.branding?.logoDataUrl} className="size-24 rounded-md bg-[var(--tf-foam)] object-contain sm:size-32" />
         <h1 className="font-[family-name:var(--font-display)] text-3xl font-semibold text-[var(--tf-ink)] sm:text-5xl">
           {tournament.name}
         </h1>
@@ -207,6 +209,8 @@ export function PublicTournamentPage() {
           path={`/tournaments/${tournament.id}`}
         />
       </header>
+
+      {tournament.branding && <TournamentBrandDetails branding={tournament.branding} t={t} />}
 
       <Tabs
         value={activeTab}
