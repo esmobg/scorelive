@@ -36,7 +36,7 @@ and focus order do not verify what a screen reader speaks.
 
 | Screen reader | Platform and browser | Navigation | Public summary / save / network failure |
 | --- | --- | --- | --- |
-| Orca 48.1 | Debian 13 + Firefox ESR 153.5.1 | Browse by heading; Tab and Shift+Tab in the form | Summary read; live change pending / Announced / Announced |
+| Orca 48.1 | Debian 13 + Firefox ESR 153.5.1 | Browse by heading; Tab and Shift+Tab in the form | Read; two live changes each announced once / Announced / Announced |
 | JAWS | Windows + Chrome | Virtual PC Cursor and headings; Tab and Shift+Tab in the form | Pending / Pending / Pending |
 | NVDA | Windows + Firefox | Browse mode and headings; Tab and Shift+Tab in the form | Pending / Pending / Pending |
 | VoiceOver | iPhone + Safari | Headings rotor; swipe right/left, double-tap to activate | Pending / Pending / Pending |

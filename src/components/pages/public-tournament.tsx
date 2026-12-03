@@ -200,7 +200,7 @@ export function PublicTournamentPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-8 px-4 py-10 sm:px-6">
-      <LiveScoreRegion event={liveEvent} />
+      <LiveScoreRegion event={liveEvent} useStatusRole={false} />
       <header className="space-y-3 border-b border-[var(--tf-line)] pb-6">
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm font-medium uppercase tracking-wide text-[var(--tf-ink-muted)]">

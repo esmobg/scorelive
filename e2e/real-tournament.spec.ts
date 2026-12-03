@@ -35,7 +35,9 @@ test("organizer corrects a completed score while a guest follows the tournament"
   try {
     await guest.goto(page.url().replace("/organize/", "/tournaments/"));
     await expect(guest.getByRole("heading", { name })).toBeVisible();
-    await guest.getByRole("tab", { name: "Мачове" }).click();
+    const matchesTab = guest.getByRole("tab", { name: "Мачове" });
+    await matchesTab.click();
+    await matchesTab.focus();
     await expect(guest.getByRole("list", { name: "Списък с мачове" })).toBeVisible();
     await guest.evaluate(() => {
       const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
@@ -59,6 +61,7 @@ test("organizer corrects a completed score while a guest follows the tournament"
         const events = (window as Window & { scoreAnnouncements?: string[] }).scoreAnnouncements;
         return events?.filter((message) => message === "Резултатите и класирането са обновени.").length;
       })).toBe(index + 1);
+      await expect(matchesTab).toBeFocused();
     }
 
     await expect(page.getByRole("button", { name: "Запази резултат", exact: true })).toHaveCount(1);
