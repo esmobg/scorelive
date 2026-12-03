@@ -8,10 +8,12 @@ import {
   computeSwissStandings,
   groupDisplayName,
   LIVE_POLL_MS,
+  sortMatches,
   tournamentLiveFingerprint,
+  type Tournament,
 } from "@/lib/tournament";
 import { useTournamentStore } from "@/lib/storage/use-tournament-store";
-import { formatLabel } from "@/i18n";
+import { formatLabel, type TranslateFn } from "@/i18n";
 import { useLocale } from "@/i18n/locale-provider";
 import { StandingsTable } from "@/components/tournament/standings-table";
 import { BracketView } from "@/components/tournament/bracket-view";
@@ -22,6 +24,45 @@ import { TournamentBrandDetails, TournamentLogo } from "@/components/tournament/
 import { LiveScoreRegion } from "@/components/a11y/live-score-region";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+
+function SpectatorHighlights({ tournament, t }: { tournament: Tournament; t: TranslateFn }) {
+  const names = new Map(tournament.teams.map((team) => [team.id, team.name]));
+  const fixtures = sortMatches(tournament.matches).flatMap((match) => {
+    const home = match.homeTeamId && names.get(match.homeTeamId);
+    const away = match.awayTeamId && names.get(match.awayTeamId);
+    return home && away && !match.byeParticipantId ? [{ match, home, away }] : [];
+  });
+  // Matches have no completion timestamp. Use program order rather than
+  // treating a correction or a late entry as a new match.
+  const latest = fixtures.flatMap(({ match, home, away }) => {
+    const { homeScore, awayScore } = match;
+    return typeof homeScore === "number" && typeof awayScore === "number"
+      ? [{ home, away, homeScore, awayScore }]
+      : [];
+  }).pop();
+  const next = fixtures.find(({ match }) => match.homeScore === null && match.awayScore === null);
+
+  if (!latest && !next) return null;
+
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      {latest && (
+        <section aria-labelledby="latest-result-heading" className="min-w-0 space-y-1 rounded-md border border-[var(--tf-line)] bg-[var(--tf-foam)] px-3 py-2">
+          <h2 id="latest-result-heading" className="text-sm font-medium text-[var(--tf-ink-muted)]">{t("public.latestResult")}</h2>
+          <p className="wrap-anywhere font-semibold tabular-nums text-[var(--tf-ink)]">
+            {t("public.resultValue", latest)}
+          </p>
+        </section>
+      )}
+      {next && (
+        <section aria-labelledby="next-match-heading" className="min-w-0 space-y-1 rounded-md border border-[var(--tf-line)] bg-[var(--tf-foam)] px-3 py-2">
+          <h2 id="next-match-heading" className="text-sm font-medium text-[var(--tf-ink-muted)]">{t("public.nextMatch")}</h2>
+          <p className="wrap-anywhere font-semibold text-[var(--tf-ink)]">{t("public.nextMatchValue", { home: next.home, away: next.away })}</p>
+        </section>
+      )}
+    </div>
+  );
+}
 
 export function PublicTournamentPage() {
   const params = useParams<{ id: string }>();
@@ -177,10 +218,13 @@ export function PublicTournamentPage() {
             {t("public.live")}
           </span>
         </div>
-        <TournamentLogo src={tournament.branding?.logoDataUrl} className="size-24 rounded-md bg-[var(--tf-foam)] object-contain sm:size-32" />
-        <h1 className="font-[family-name:var(--font-display)] text-3xl font-semibold text-[var(--tf-ink)] sm:text-5xl">
-          {tournament.name}
-        </h1>
+        <div className="flex items-start gap-3">
+          <TournamentLogo src={tournament.branding?.logoDataUrl} className="size-14 shrink-0 rounded-md bg-[var(--tf-foam)] object-contain sm:size-24" />
+          <h1 className="min-w-0 wrap-anywhere font-[family-name:var(--font-display)] text-3xl font-semibold text-[var(--tf-ink)] sm:text-5xl">
+            {tournament.name}
+          </h1>
+        </div>
+        <SpectatorHighlights tournament={tournament} t={t} />
         <p className="text-[var(--tf-ink-muted)]">
           {t("public.meta", {
             format: formatLabel(tournament.format, t),

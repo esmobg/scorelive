@@ -63,21 +63,36 @@ test("organizer corrects a completed score while a guest follows the tournament"
 
     await expect(page.getByRole("button", { name: "Запази резултат", exact: true })).toHaveCount(1);
     const correction = page.locator("details").filter({ hasText: /Коригирай:.*3 : 1/ });
-    await correction.locator("summary").click();
-    // Reject the first write: the form must preserve the draft and the viewer must keep the original score.
+    const summary = correction.locator("summary");
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    const scores = correction.getByRole("textbox");
+    const saveCorrection = correction.getByRole("button", { name: "Запази корекцията" });
+    // Reject the first write: keep the draft, keyboard focus and the viewer's original score.
     await page.route("**/api/tournaments/*/scores", async (route) => {
       if (route.request().method() === "PATCH") await route.abort();
       else await route.continue();
     });
-    await correction.getByRole("textbox").first().fill("1");
-    await correction.getByRole("textbox").nth(1).fill("3");
-    await correction.getByRole("button", { name: "Запази корекцията" }).click();
+    await page.keyboard.press("Tab");
+    await expect(scores.first()).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("1");
+    await page.keyboard.press("Tab");
+    await expect(scores.nth(1)).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("3");
+    await page.keyboard.press("Tab");
+    await expect(saveCorrection).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(correction.getByRole("alert")).toContainText("Записът не е потвърден");
-    await expect(correction.getByRole("textbox").first()).toHaveValue("1");
+    await expect(saveCorrection).toBeFocused();
+    await expect(scores.first()).toHaveValue("1");
     await expect(guest.getByText("3 : 1", { exact: true })).toBeVisible();
     await page.unroute("**/api/tournaments/*/scores");
-    await correction.getByRole("button", { name: "Запази корекцията" }).click();
+    await page.keyboard.press("Enter");
     await expect(guest.getByText("1 : 3", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const updated = page.locator("details").filter({ hasText: /Коригирай:.*1 : 3/ });
+    await expect(updated.getByRole("button", { name: "Запази корекцията" })).toBeFocused();
     await page.getByText("История на корекциите", { exact: true }).click();
     await expect(page.getByText(/3 : 1 → 1 : 3.*Коригирал:/)).toBeVisible();
     const api = new URL(guest.url());

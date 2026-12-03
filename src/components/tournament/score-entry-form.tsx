@@ -37,15 +37,22 @@ export function ScoreEntryForm({
 }: ScoreEntryFormProps) {
   const { t } = useLocale();
   const formId = useId();
-  const [home, setHome] = useState(
-    match.homeScore !== null ? String(match.homeScore) : "",
-  );
-  const [away, setAway] = useState(
-    match.awayScore !== null ? String(match.awayScore) : "",
-  );
+  const savedHome = match.homeScore === null ? "" : String(match.homeScore);
+  const savedAway = match.awayScore === null ? "" : String(match.awayScore);
+  const savedScore = `${savedHome}:${savedAway}`;
+  const [draft, setDraft] = useState({ savedScore, home: savedHome, away: savedAway });
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const busy = saving || submitting;
+
+  // Sync to a newly committed score without replacing the focused controls.
+  if (draft.savedScore !== savedScore) {
+    setDraft({ savedScore, home: savedHome, away: savedAway });
+    setError("");
+    setWarning("");
+  }
+  const { home, away } = draft;
 
   const ready = Boolean(match.homeTeamId && match.awayTeamId);
   const homeTeam = findTeam(teams, match.homeTeamId);
@@ -56,7 +63,7 @@ export function ScoreEntryForm({
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (saving || submitting) return;
+    if (busy) return;
     if (!ready) {
       setError(
         t(
@@ -128,8 +135,9 @@ export function ScoreEntryForm({
             inputMode="numeric"
             pattern="[0-9]*"
             value={home}
-            onChange={(e) => { setHome(e.target.value); setWarning(""); }}
-            disabled={!ready || saving}
+            onChange={(e) => { setDraft({ ...draft, home: e.target.value }); setWarning(""); }}
+            disabled={!ready}
+            readOnly={busy}
             required
             aria-required="true"
             className="min-h-11"
@@ -144,8 +152,9 @@ export function ScoreEntryForm({
             inputMode="numeric"
             pattern="[0-9]*"
             value={away}
-            onChange={(e) => { setAway(e.target.value); setWarning(""); }}
-            disabled={!ready || saving}
+            onChange={(e) => { setDraft({ ...draft, away: e.target.value }); setWarning(""); }}
+            disabled={!ready}
+            readOnly={busy}
             required
             aria-required="true"
             className="min-h-11"
@@ -166,7 +175,12 @@ export function ScoreEntryForm({
       {warning ? (
         <p id={`${formId}-warning`} role="alert" className="text-sm font-medium">{warning}</p>
       ) : null}
-      <Button type="submit" disabled={!ready || saving || submitting} className="min-h-11">
+      <Button
+        type="submit"
+        disabled={!ready || busy}
+        focusableWhenDisabled={ready}
+        className="min-h-11 aria-disabled:opacity-70"
+      >
         {submitting ? t("score.saving") : warning ? t("score.confirm") : t(correction ? "score.saveCorrection" : "score.save")}
       </Button>
       {warning && !saving ? (

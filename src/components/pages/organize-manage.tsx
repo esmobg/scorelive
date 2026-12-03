@@ -533,7 +533,7 @@ export function OrganizeManagePage() {
                     <summary className="cursor-pointer rounded-sm py-2 font-semibold focus-visible:outline focus-visible:outline-2">
                       {t("score.correctMatch", { home, away, homeScore: match.homeScore, awayScore: match.awayScore })}
                     </summary>
-                    <ScoreEntryForm key={`${match.homeScore}:${match.awayScore}`} match={match}
+                    <ScoreEntryForm match={match}
                       teams={tournament.teams} groups={tournament.groups} participantType={tournament.participantType}
                       correction saving={scoreSaving} checkChange={(home, away) => checkScore(match.id, home, away)} onSave={handleScore} />
                   </details>
