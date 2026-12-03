@@ -33,7 +33,7 @@ describe("sendPasswordResetEmail", () => {
     vi.restoreAllMocks();
   });
 
-  it("falls back to log channel when Resend env is missing", async () => {
+  it("stays disabled without logging a reset link when Resend is missing", async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock as typeof fetch;
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
@@ -44,10 +44,10 @@ describe("sendPasswordResetEmail", () => {
       resetUrl: "https://scorelive-app.vercel.app/reset-password?token=abc",
     });
 
-    expect(result).toEqual({ channel: "log", ok: true });
+    expect(result).toEqual({ channel: "disabled", ok: false });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(isResendConfigured()).toBe(false);
-    expect(info).toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
   });
 
   it("POSTs to Resend when RESEND_API_KEY and RESEND_FROM are set", async () => {
@@ -115,36 +115,36 @@ describe("sendPasswordResetEmail", () => {
     expect(body.from).toBe("ops@example.com");
   });
 
-  it("logs fallback when Resend HTTP fails", async () => {
+  it("logs only a status when Resend returns an error", async () => {
     process.env.RESEND_API_KEY = "re_test_key";
     process.env.RESEND_FROM_EMAIL = "ScoreLive <noreply@example.com>";
 
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 401,
-      text: async () => "unauthorized",
-    });
-    globalThis.fetch = fetchMock as typeof fetch;
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const text = vi.fn().mockResolvedValue("internal provider error");
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 401, text });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
 
-    const result = await sendPasswordResetEmail({
+    await expect(sendPasswordResetEmail({
       to: "user@example.com",
       username: "alice",
-      resetUrl: "https://example.com/reset?token=1",
-    });
+      resetUrl: "https://example.com/reset?token=sample",
+    })).resolves.toEqual({ channel: "resend", ok: false, error: "http_401" });
+    expect(warn.mock.calls).toEqual([["[scorelive-password-reset-resend] HTTP status:", 401]]);
+    expect(info).not.toHaveBeenCalled();
+    expect(text).not.toHaveBeenCalled();
+  });
 
-    expect(result).toEqual({
-      channel: "resend",
-      ok: false,
-      error: "http_401",
-    });
-    expect(info).toHaveBeenCalled();
-    const logged = JSON.parse(String(info.mock.calls[0]?.[0])) as {
-      channel: string;
-      resetUrl: string;
-    };
-    expect(logged.channel).toBe("log-fallback");
-    expect(logged.resetUrl).toContain("token=1");
+  it("does not print an exception that could contain request data", async () => {
+    process.env.RESEND_API_KEY = "re_test_key";
+    process.env.RESEND_FROM_EMAIL = "ScoreLive <noreply@example.com>";
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error("provider exception with synthetic payload"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await expect(sendPasswordResetEmail({
+      to: "user@example.com",
+      username: "alice",
+      resetUrl: "https://example.com/reset?token=sample",
+    })).resolves.toEqual({ channel: "resend", ok: false, error: "network" });
+    expect(warn.mock.calls).toEqual([["[scorelive-password-reset-resend] Delivery request failed."]]);
   });
 });

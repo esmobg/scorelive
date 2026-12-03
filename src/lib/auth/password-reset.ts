@@ -13,23 +13,26 @@ import {
   findUserByUsername,
   updateUserPasswordHash,
 } from "@/lib/db/users";
-import { sendPasswordResetEmail } from "@/lib/auth/send-reset-email";
+import { isResendConfigured, sendPasswordResetEmail } from "@/lib/auth/send-reset-email";
+import { isProductionRuntime } from "@/lib/auth/crypto-seal";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function siteBaseUrl(request: Request): string {
+function siteBaseUrl(request: Request): string | null {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (configured) {
-    return configured.replace(/\/+$/, "");
+  const production = isProductionRuntime();
+  // In deployed builds a reset link must use the explicitly configured HTTPS origin.
+  if (!configured && production) return null;
+  try {
+    const url = new URL(configured || request.url);
+    if (url.username || url.password) return null;
+    if (url.protocol === "https:") return url.origin;
+    if (!production && url.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return url.origin;
+  } catch {
+    return null;
   }
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  const proto =
-    request.headers.get("x-forwarded-proto") ??
-    (host?.includes("localhost") ? "http" : "https");
-  if (host) {
-    return `${proto}://${host}`;
-  }
-  return "http://127.0.0.1:43123";
+  return null;
 }
 
 /**
@@ -41,17 +44,14 @@ export async function requestPasswordReset(input: {
   request: Request;
 }): Promise<{ ok: true }> {
   const identifier = input.identifier.trim();
-  if (!identifier) {
-    return { ok: true };
-  }
+  const origin = siteBaseUrl(input.request);
+  if (!identifier || !isResendConfigured() || !origin) return { ok: true };
 
   const user = identifier.includes("@")
     ? await findUserByEmail(identifier)
     : await findUserByUsername(identifier);
 
-  if (!user) {
-    return { ok: true };
-  }
+  if (!user?.email) return { ok: true };
 
   const rawToken = newRawResetToken();
   const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
@@ -61,28 +61,8 @@ export async function requestPasswordReset(input: {
     expiresAt,
   });
 
-  const resetUrl = `${siteBaseUrl(input.request)}/reset-password?token=${encodeURIComponent(rawToken)}`;
-
-  if (user.email) {
-    await sendPasswordResetEmail({
-      to: user.email,
-      username: user.username,
-      resetUrl,
-    });
-  } else {
-    // No recovery email on file — log the link for local/ops fallback.
-    console.info(
-      JSON.stringify({
-        level: "info",
-        source: "scorelive-password-reset",
-        channel: "log",
-        username: user.username,
-        to: null,
-        resetUrl,
-        note: "user_has_no_email",
-      }),
-    );
-  }
+  const resetUrl = `${origin}/reset-password?token=${encodeURIComponent(rawToken)}`;
+  await sendPasswordResetEmail({ to: user.email, username: user.username, resetUrl });
 
   return { ok: true };
 }

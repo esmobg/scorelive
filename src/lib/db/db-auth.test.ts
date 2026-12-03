@@ -222,7 +222,7 @@ describe("password reset tokens", () => {
     }
   });
 
-  it("requestPasswordReset always succeeds and does not enumerate users", async () => {
+  it("sends a one-time link only to a known email when configured", async () => {
     await ensureSchema();
     await registerOrganizer({
       username: "known_reset",
@@ -230,22 +230,33 @@ describe("password reset tokens", () => {
       confirmPassword: "securepass1",
       email: "known@example.com",
     });
-    const request = new Request("http://localhost/api/auth/forgot-password", {
-      method: "POST",
-      headers: { host: "localhost" },
-    });
-    await expect(
-      requestPasswordReset({ identifier: "known_reset", request }),
-    ).resolves.toEqual({ ok: true });
-    await expect(
-      requestPasswordReset({ identifier: "missing_user_xyz", request }),
-    ).resolves.toEqual({ ok: true });
-    await expect(
-      requestPasswordReset({ identifier: "known@example.com", request }),
-    ).resolves.toEqual({ ok: true });
+    const request = new Request("http://localhost/api/auth/forgot-password", { method: "POST" });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("RESEND_FROM_EMAIL", "ScoreLive <noreply@example.com>");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://scorelive.example.com");
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(requestPasswordReset({ identifier: "missing_user_xyz", request })).resolves.toEqual({ ok: true });
+      expect(fetchMock).not.toHaveBeenCalled();
+      await expect(requestPasswordReset({ identifier: "known@example.com", request })).resolves.toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(String(fetchMock.mock.calls[0][1].body)) as { to: string[]; text: string };
+      expect(body.to).toEqual(["known@example.com"]);
+      const link = new URL(body.text.split("\n").find((line) => line.startsWith("https://"))!);
+      expect(link.origin).toBe("https://scorelive.example.com");
+      expect(link.pathname).toBe("/reset-password");
+      const token = link.searchParams.get("token")!;
+      const reset = { token, password: "newpass34", confirmPassword: "newpass34" };
+      await expect(resetPasswordWithToken(reset)).resolves.toEqual({ ok: true, username: "known_reset" });
+      await expect(resetPasswordWithToken(reset)).resolves.toEqual({ ok: false, error: "invalid_token" });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
-  it("username-only accounts still get generic success without calling Resend", async () => {
+  it("keeps the generic response for an account without a recovery email", async () => {
     await ensureSchema();
     await registerOrganizer({
       username: "no_email_user",
@@ -253,27 +264,19 @@ describe("password reset tokens", () => {
       confirmPassword: "securepass1",
     });
     const fetchMock = vi.fn();
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = fetchMock as typeof fetch;
-    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
-    const request = new Request("http://localhost/api/auth/forgot-password", {
-      method: "POST",
-      headers: { host: "localhost" },
-    });
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("RESEND_FROM_EMAIL", "ScoreLive <noreply@example.com>");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://scorelive.example.com");
+    vi.stubGlobal("fetch", fetchMock);
+    const info = vi.spyOn(console, "info");
+    const request = new Request("http://localhost/api/auth/forgot-password", { method: "POST" });
     try {
-      await expect(
-        requestPasswordReset({ identifier: "no_email_user", request }),
-      ).resolves.toEqual({ ok: true });
+      await expect(requestPasswordReset({ identifier: "no_email_user", request })).resolves.toEqual({ ok: true });
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(info).toHaveBeenCalled();
-      const logged = JSON.parse(String(info.mock.calls[0]?.[0])) as {
-        note?: string;
-        to: string | null;
-      };
-      expect(logged.note).toBe("user_has_no_email");
-      expect(logged.to).toBeNull();
+      expect(info).not.toHaveBeenCalled();
     } finally {
-      globalThis.fetch = originalFetch;
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
       info.mockRestore();
     }
   });

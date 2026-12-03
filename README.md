@@ -51,7 +51,7 @@ Set on the Vercel project `scorelive` (Production + Preview):
 | `TURNYFLY_SESSION_SECRET` | **Required in production** (min 32 chars). Fail-closed if missing. |
 | `DEMO_ADMIN_ENABLED` | Keep unset/`false` in production. |
 | `NEXT_PUBLIC_SITE_URL` | `https://scorelive-app.vercel.app` |
-| `RESEND_API_KEY` | Optional. With a from address, password-reset emails go via Resend. **Unset today → log-only.** |
+| `RESEND_API_KEY` | Optional. With a from address, password-reset emails go via Resend. Unset means email recovery is disabled. |
 | `RESEND_FROM_EMAIL` | Preferred from address (e.g. `ScoreLive <noreply@…>`). Aliases: `RESEND_FROM`, `EMAIL_FROM`. |
 
 ```bash
@@ -62,29 +62,22 @@ npx vercel deploy --prod --yes --scope esmobgs-projects --project scorelive
 
 Schema is applied automatically on first API use (`ensureSchema`).
 
-### Password-reset email (Resend — optional, off by default)
+### Password-reset email (Resend)
 
-Forgot/reset password works without Resend: tokens are stored hashed in Turso, and the one-time reset URL is written to **server logs** (Vercel → project `scorelive` → Logs). That is intentional production behavior until you add keys.
+Verify a sending domain in Resend, then set the variables in the
+ScoreLive Vercel project. Keep the key out of Git and chat.
 
-Exact env names to add later on Vercel (**Production + Preview**):
+| Variable | Purpose |
+| --- | --- |
+| `RESEND_API_KEY` | Resend key restricted to sending for the approved domain |
+| `RESEND_FROM_EMAIL` | A verified from address (aliases: `RESEND_FROM`, `EMAIL_FROM`) |
+| `NEXT_PUBLIC_SITE_URL` | Canonical HTTPS site origin used in email links |
 
-| Name | Required with | Purpose |
-| --- | --- | --- |
-| `RESEND_API_KEY` | a from address | Resend API key |
-| `RESEND_FROM_EMAIL` | `RESEND_API_KEY` | From address (preferred) |
-| `RESEND_FROM` | `RESEND_API_KEY` | Alias for from |
-| `EMAIL_FROM` | `RESEND_API_KEY` | Second from alias |
-
-```bash
-# Only when you have a real Resend key + verified sending domain — do not invent secrets.
-printf '%s' 're_YOUR_KEY' | npx vercel env add RESEND_API_KEY production --scope esmobgs-projects --project scorelive
-printf '%s' 're_YOUR_KEY' | npx vercel env add RESEND_API_KEY preview --scope esmobgs-projects --project scorelive
-printf '%s' 'ScoreLive <noreply@your-domain>' | npx vercel env add RESEND_FROM_EMAIL production --scope esmobgs-projects --project scorelive
-printf '%s' 'ScoreLive <noreply@your-domain>' | npx vercel env add RESEND_FROM_EMAIL preview --scope esmobgs-projects --project scorelive
-npx vercel deploy --prod --yes --scope esmobgs-projects --project scorelive
-```
-
-Accounts registered with the optional email field can receive reset mail once Resend is configured. Username-only accounts still get a generic success response (no enumeration) and log-only delivery.
+Without these settings, the request returns the same generic response but
+does not send an email. Accounts without a recovery email cannot use email
+recovery. Only a hashed token is stored; reset links and recipient details
+are not written to server logs. After setup, confirm delivery and single use
+with a test organizer account and inbox you control.
 
 ### Demo admin (local / e2e only)
 
@@ -138,7 +131,7 @@ Built-in demo admin is **enabled in local development** and **disabled on produc
 - `TURSO_AUTH_TOKEN`
 - `NEXT_PUBLIC_SITE_URL` (`https://scorelive-app.vercel.app`)
 - `DEMO_ADMIN_ENABLED` unset / `false`
-- `RESEND_API_KEY` + `RESEND_FROM_EMAIL` (or `RESEND_FROM` / `EMAIL_FROM`) — optional; **currently unset → password-reset links are log-only**
+- `RESEND_API_KEY` + `RESEND_FROM_EMAIL` (or `RESEND_FROM` / `EMAIL_FROM`) — optional; unset means email recovery is disabled
 
 ### Backup / restore (Turso)
 
